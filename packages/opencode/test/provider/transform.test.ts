@@ -2042,6 +2042,21 @@ describe("ProviderTransform.variants", () => {
       expect(result.low).toEqual({ reasoningEffort: "low" })
       expect(result.high).toEqual({ reasoningEffort: "high" })
     })
+
+    test("gpt-5.4 does not add direct fast variants", () => {
+      const model = createMockModel({
+        id: "openai/gpt-5.4",
+        providerID: "gateway",
+        api: {
+          id: "openai/gpt-5.4",
+          url: "https://gateway.ai",
+          npm: "@ai-sdk/gateway",
+        },
+        release_date: "2026-03-05",
+      })
+      const result = ProviderTransform.variants(model)
+      expect(Object.keys(result)).toEqual(["none", "minimal", "low", "medium", "high", "xhigh"])
+    })
   })
 
   describe("@ai-sdk/github-copilot", () => {
@@ -2271,6 +2286,36 @@ describe("ProviderTransform.variants", () => {
       expect(result.low).toEqual({ reasoningEffort: "low" })
       expect(result.high).toEqual({ reasoningEffort: "high" })
     })
+
+    test("opencode gpt-5.4 does not add direct fast variants", () => {
+      const model = createMockModel({
+        id: "gpt-5.4",
+        providerID: "opencode",
+        api: {
+          id: "gpt-5.4",
+          url: "https://opencode.ai/zen/v1",
+          npm: "@ai-sdk/openai-compatible",
+        },
+        release_date: "2026-03-05",
+      })
+      const result = ProviderTransform.variants(model)
+      expect(Object.keys(result)).toEqual(["low", "medium", "high"])
+    })
+
+    test("opencode claude-opus-4-6 does not add direct fast variants", () => {
+      const model = createMockModel({
+        id: "claude-opus-4-6",
+        providerID: "opencode",
+        api: {
+          id: "claude-opus-4-6",
+          url: "https://opencode.ai/zen/v1",
+          npm: "@ai-sdk/openai-compatible",
+        },
+        release_date: "2026-02-05",
+      })
+      const result = ProviderTransform.variants(model)
+      expect(Object.keys(result)).toEqual(["low", "medium", "high"])
+    })
   })
 
   describe("@ai-sdk/azure", () => {
@@ -2387,7 +2432,7 @@ describe("ProviderTransform.variants", () => {
       expect(Object.keys(result)).toEqual(["none", "minimal", "low", "medium", "high", "xhigh"])
     })
 
-    test("gpt-5.4 adds fast variants for every effort", () => {
+    test("direct gpt-5.4 adds fast variants for every effort", () => {
       const model = createMockModel({
         id: "gpt-5.4",
         providerID: "openai",
@@ -2413,6 +2458,12 @@ describe("ProviderTransform.variants", () => {
       ])
       expect(result["low-fast"]).toEqual({
         reasoningEffort: "low",
+        reasoningSummary: "auto",
+        include: ["reasoning.encrypted_content"],
+        serviceTier: "priority",
+      })
+      expect(result["xhigh-fast"]).toEqual({
+        reasoningEffort: "xhigh",
         reasoningSummary: "auto",
         include: ["reasoning.encrypted_content"],
         serviceTier: "priority",
@@ -2467,7 +2518,7 @@ describe("ProviderTransform.variants", () => {
       })
     })
 
-    test("claude-opus-4.6 adds fast variants for every effort", () => {
+    test("direct claude-opus-4-6 adds fast variants for every effort", () => {
       const model = createMockModel({
         id: "anthropic/claude-opus-4-6",
         providerID: "anthropic",
@@ -2493,6 +2544,13 @@ describe("ProviderTransform.variants", () => {
           type: "adaptive",
         },
         effort: "low",
+        speed: "fast",
+      })
+      expect(result["max-fast"]).toEqual({
+        thinking: {
+          type: "adaptive",
+        },
+        effort: "max",
         speed: "fast",
       })
     })

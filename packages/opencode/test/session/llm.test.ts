@@ -541,14 +541,8 @@ describe("session.llm.stream", () => {
       throw new Error("Server not initialized")
     }
 
-    const source = await loadFixture("openai", "gpt-5.2")
-    const model = {
-      ...source.model,
-      id: "gpt-5.4",
-      name: "GPT-5.4",
-      release_date: "2026-03-05",
-      last_updated: "2026-03-05",
-    }
+    const fixture = await loadFixture("openai", "gpt-5.4")
+    const model = fixture.model
 
     const responseChunks = [
       {
@@ -583,25 +577,16 @@ describe("session.llm.stream", () => {
     const request = waitRequest("/responses", createEventResponse(responseChunks, true))
 
     await using tmp = await tmpdir({
-      init: async (dir) => {
-        await Bun.write(
-          path.join(dir, "opencode.json"),
-          JSON.stringify({
-            $schema: "https://opencode.ai/config.json",
-            enabled_providers: ["openai"],
-            provider: {
-              openai: {
-                models: {
-                  [model.id]: model,
-                },
-                options: {
-                  apiKey: "test-openai-key",
-                  baseURL: `${server.url.origin}/v1`,
-                },
-              },
+      config: {
+        enabled_providers: ["openai"],
+        provider: {
+          openai: {
+            options: {
+              apiKey: "test-openai-key",
+              baseURL: `${server.url.origin}/v1`,
             },
-          }),
-        )
+          },
+        },
       },
     })
 
@@ -647,8 +632,10 @@ describe("session.llm.stream", () => {
 
         expect(capture.url.pathname.endsWith("/responses")).toBe(true)
         expect(body.model).toBe(resolved.api.id)
+        expect(body.stream).toBe(true)
         expect(body.service_tier).toBe("priority")
         expect((body.reasoning as { effort?: string } | undefined)?.effort).toBe("low")
+        expect(body.max_output_tokens).toBe(ProviderTransform.maxOutputTokens(resolved))
       },
     })
   })
@@ -778,14 +765,8 @@ describe("session.llm.stream", () => {
       throw new Error("Server not initialized")
     }
 
-    const source = await loadFixture("anthropic", "claude-opus-4-1")
-    const model = {
-      ...source.model,
-      id: "claude-opus-4-6",
-      name: "claude-opus-4-6",
-      release_date: "2026-02-24",
-      last_updated: "2026-02-24",
-    }
+    const fixture = await loadFixture("anthropic", "claude-opus-4-6")
+    const model = fixture.model
 
     const chunks = [
       {
@@ -826,25 +807,16 @@ describe("session.llm.stream", () => {
     const request = waitRequest("/messages", createEventResponse(chunks))
 
     await using tmp = await tmpdir({
-      init: async (dir) => {
-        await Bun.write(
-          path.join(dir, "opencode.json"),
-          JSON.stringify({
-            $schema: "https://opencode.ai/config.json",
-            enabled_providers: ["anthropic"],
-            provider: {
-              anthropic: {
-                models: {
-                  [model.id]: model,
-                },
-                options: {
-                  apiKey: "test-anthropic-key",
-                  baseURL: `${server.url.origin}/v1`,
-                },
-              },
+      config: {
+        enabled_providers: ["anthropic"],
+        provider: {
+          anthropic: {
+            options: {
+              apiKey: "test-anthropic-key",
+              baseURL: `${server.url.origin}/v1`,
             },
-          }),
-        )
+          },
+        },
       },
     })
 
@@ -890,6 +862,7 @@ describe("session.llm.stream", () => {
 
         expect(capture.url.pathname.endsWith("/messages")).toBe(true)
         expect(body.model).toBe(resolved.api.id)
+        expect(body.max_tokens).toBe(ProviderTransform.maxOutputTokens(resolved))
         expect(body.speed).toBe("fast")
         expect((body.output_config as { effort?: string } | undefined)?.effort).toBe("low")
         expect((body.thinking as { type?: string } | undefined)?.type).toBe("adaptive")

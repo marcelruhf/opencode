@@ -332,27 +332,12 @@ export namespace ProviderTransform {
   const WIDELY_SUPPORTED_EFFORTS = ["low", "medium", "high"]
   const OPENAI_EFFORTS = ["none", "minimal", ...WIDELY_SUPPORTED_EFFORTS, "xhigh"]
 
-  function fast(model: Provider.Model, vars: Record<string, Record<string, any>>) {
-    const id = model.api.id.toLowerCase()
-    if (id !== "gpt-5.4" && id !== "claude-opus-4-6") return vars
-
-    const patch = id === "gpt-5.4" && model.api.npm === "@ai-sdk/openai" ? { serviceTier: "priority" } : undefined
-    const next = id === "claude-opus-4-6" && model.api.npm === "@ai-sdk/anthropic" ? { speed: "fast" } : patch
-    if (!next) return vars
-
-    return {
-      ...vars,
-      ...Object.fromEntries(Object.entries(vars).map(([key, value]) => [`${key}-fast`, { ...value, ...next }])),
-    }
-  }
-
   export function variants(model: Provider.Model): Record<string, Record<string, any>> {
     if (!model.capabilities.reasoning) return {}
 
     const id = model.id.toLowerCase()
-    const isAnthropicAdaptive = ["opus-4-6", "opus-4.6", "sonnet-4-6", "sonnet-4.6"].some((v) =>
-      model.api.id.includes(v),
-    )
+    const api = model.api.id.toLowerCase()
+    const isAnthropicAdaptive = ["opus-4-6", "opus-4.6", "sonnet-4-6", "sonnet-4.6"].some((v) => api.includes(v))
     const adaptiveEfforts = ["low", "medium", "high", "max"]
     if (
       id.includes("deepseek") ||
@@ -522,19 +507,23 @@ export namespace ProviderTransform {
           }
           return arr
         })
-        return fast(
-          model,
-          Object.fromEntries(
-            openaiEfforts.map((effort) => [
-              effort,
-              {
-                reasoningEffort: effort,
-                reasoningSummary: "auto",
-                include: ["reasoning.encrypted_content"],
-              },
-            ]),
-          ),
+        const openaiBase = Object.fromEntries(
+          openaiEfforts.map((effort) => [
+            effort,
+            {
+              reasoningEffort: effort,
+              reasoningSummary: "auto",
+              include: ["reasoning.encrypted_content"],
+            },
+          ]),
         )
+        if (api !== "gpt-5.4") return openaiBase
+        return {
+          ...openaiBase,
+          ...Object.fromEntries(
+            Object.entries(openaiBase).map(([key, value]) => [`${key}-fast`, { ...value, serviceTier: "priority" }]),
+          ),
+        }
 
       case "@ai-sdk/anthropic":
       // https://v5.ai-sdk.dev/providers/ai-sdk-providers/anthropic
@@ -542,20 +531,24 @@ export namespace ProviderTransform {
         // https://v5.ai-sdk.dev/providers/ai-sdk-providers/google-vertex#anthropic-provider
 
         if (isAnthropicAdaptive) {
-          return fast(
-            model,
-            Object.fromEntries(
-              adaptiveEfforts.map((effort) => [
-                effort,
-                {
-                  thinking: {
-                    type: "adaptive",
-                  },
-                  effort,
+          const anthropicBase = Object.fromEntries(
+            adaptiveEfforts.map((effort) => [
+              effort,
+              {
+                thinking: {
+                  type: "adaptive",
                 },
-              ]),
-            ),
+                effort,
+              },
+            ]),
           )
+          if (model.api.npm !== "@ai-sdk/anthropic" || api !== "claude-opus-4-6") return anthropicBase
+          return {
+            ...anthropicBase,
+            ...Object.fromEntries(
+              Object.entries(anthropicBase).map(([key, value]) => [`${key}-fast`, { ...value, speed: "fast" }]),
+            ),
+          }
         }
 
         return {
