@@ -2386,6 +2386,38 @@ describe("ProviderTransform.variants", () => {
       const result = ProviderTransform.variants(model)
       expect(Object.keys(result)).toEqual(["none", "minimal", "low", "medium", "high", "xhigh"])
     })
+
+    test("gpt-5.4 adds fast variants for every effort", () => {
+      const model = createMockModel({
+        id: "gpt-5.4",
+        providerID: "openai",
+        api: {
+          id: "gpt-5.4",
+          url: "https://api.openai.com",
+          npm: "@ai-sdk/openai",
+        },
+        release_date: "2026-03-05",
+      })
+      const result = ProviderTransform.variants(model)
+      expect(Object.keys(result)).toEqual([
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "none-fast",
+        "low-fast",
+        "medium-fast",
+        "high-fast",
+        "xhigh-fast",
+      ])
+      expect(result["low-fast"]).toEqual({
+        reasoningEffort: "low",
+        reasoningSummary: "auto",
+        include: ["reasoning.encrypted_content"],
+        serviceTier: "priority",
+      })
+    })
   })
 
   describe("@ai-sdk/anthropic", () => {
@@ -2432,6 +2464,36 @@ describe("ProviderTransform.variants", () => {
           type: "enabled",
           budgetTokens: 31999,
         },
+      })
+    })
+
+    test("claude-opus-4.6 adds fast variants for every effort", () => {
+      const model = createMockModel({
+        id: "anthropic/claude-opus-4-6",
+        providerID: "anthropic",
+        api: {
+          id: "claude-opus-4-6",
+          url: "https://api.anthropic.com",
+          npm: "@ai-sdk/anthropic",
+        },
+      })
+      const result = ProviderTransform.variants(model)
+      expect(Object.keys(result)).toEqual([
+        "low",
+        "medium",
+        "high",
+        "max",
+        "low-fast",
+        "medium-fast",
+        "high-fast",
+        "max-fast",
+      ])
+      expect(result["low-fast"]).toEqual({
+        thinking: {
+          type: "adaptive",
+        },
+        effort: "low",
+        speed: "fast",
       })
     })
   })

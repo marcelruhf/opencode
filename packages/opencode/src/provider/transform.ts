@@ -332,6 +332,20 @@ export namespace ProviderTransform {
   const WIDELY_SUPPORTED_EFFORTS = ["low", "medium", "high"]
   const OPENAI_EFFORTS = ["none", "minimal", ...WIDELY_SUPPORTED_EFFORTS, "xhigh"]
 
+  function fast(model: Provider.Model, vars: Record<string, Record<string, any>>) {
+    const id = model.api.id.toLowerCase()
+    if (id !== "gpt-5.4" && id !== "claude-opus-4-6") return vars
+
+    const patch = id === "gpt-5.4" && model.api.npm === "@ai-sdk/openai" ? { serviceTier: "priority" } : undefined
+    const next = id === "claude-opus-4-6" && model.api.npm === "@ai-sdk/anthropic" ? { speed: "fast" } : patch
+    if (!next) return vars
+
+    return {
+      ...vars,
+      ...Object.fromEntries(Object.entries(vars).map(([key, value]) => [`${key}-fast`, { ...value, ...next }])),
+    }
+  }
+
   export function variants(model: Provider.Model): Record<string, Record<string, any>> {
     if (!model.capabilities.reasoning) return {}
 
@@ -508,15 +522,18 @@ export namespace ProviderTransform {
           }
           return arr
         })
-        return Object.fromEntries(
-          openaiEfforts.map((effort) => [
-            effort,
-            {
-              reasoningEffort: effort,
-              reasoningSummary: "auto",
-              include: ["reasoning.encrypted_content"],
-            },
-          ]),
+        return fast(
+          model,
+          Object.fromEntries(
+            openaiEfforts.map((effort) => [
+              effort,
+              {
+                reasoningEffort: effort,
+                reasoningSummary: "auto",
+                include: ["reasoning.encrypted_content"],
+              },
+            ]),
+          ),
         )
 
       case "@ai-sdk/anthropic":
@@ -525,16 +542,19 @@ export namespace ProviderTransform {
         // https://v5.ai-sdk.dev/providers/ai-sdk-providers/google-vertex#anthropic-provider
 
         if (isAnthropicAdaptive) {
-          return Object.fromEntries(
-            adaptiveEfforts.map((effort) => [
-              effort,
-              {
-                thinking: {
-                  type: "adaptive",
-                },
+          return fast(
+            model,
+            Object.fromEntries(
+              adaptiveEfforts.map((effort) => [
                 effort,
-              },
-            ]),
+                {
+                  thinking: {
+                    type: "adaptive",
+                  },
+                  effort,
+                },
+              ]),
+            ),
           )
         }
 
