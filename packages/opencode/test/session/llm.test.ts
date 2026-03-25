@@ -201,6 +201,40 @@ async function loadFixture(providerID: string, modelID: string) {
   return { provider, model }
 }
 
+const gpt54 = {
+  id: "gpt-5.4",
+  name: "GPT-5.4",
+  family: "gpt",
+  attachment: true,
+  reasoning: true,
+  tool_call: true,
+  temperature: false,
+  release_date: "2026-03-05",
+  modalities: { input: ["text", "image", "pdf"], output: ["text"] },
+  cost: {
+    input: 2.5,
+    output: 15,
+    cache_read: 0.25,
+  },
+  limit: { context: 1050000, output: 128000 },
+  options: {},
+} satisfies ModelsDev.Model
+
+const opus46 = {
+  id: "claude-opus-4-6",
+  name: "Claude Opus 4.6",
+  family: "claude-opus",
+  attachment: true,
+  reasoning: true,
+  tool_call: true,
+  temperature: true,
+  release_date: "2026-02-05",
+  modalities: { input: ["text", "image", "pdf"], output: ["text"] },
+  cost: { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 },
+  limit: { context: 1000000, output: 128000 },
+  options: {},
+} satisfies ModelsDev.Model
+
 function createEventStream(chunks: unknown[], includeDone = false) {
   const lines = chunks.map((chunk) => `data: ${typeof chunk === "string" ? chunk : JSON.stringify(chunk)}`)
   if (includeDone) {
@@ -541,8 +575,7 @@ describe("session.llm.stream", () => {
       throw new Error("Server not initialized")
     }
 
-    const fixture = await loadFixture("openai", "gpt-5.4")
-    const model = fixture.model
+    const modelID = "gpt-5.4"
 
     const responseChunks = [
       {
@@ -550,7 +583,7 @@ describe("session.llm.stream", () => {
         response: {
           id: "resp-fast-1",
           created_at: Math.floor(Date.now() / 1000),
-          model: model.id,
+          model: modelID,
           service_tier: "priority",
         },
       },
@@ -581,6 +614,9 @@ describe("session.llm.stream", () => {
         enabled_providers: ["openai"],
         provider: {
           openai: {
+            models: {
+              [modelID]: gpt54,
+            },
             options: {
               apiKey: "test-openai-key",
               baseURL: `${server.url.origin}/v1`,
@@ -593,7 +629,7 @@ describe("session.llm.stream", () => {
     await Instance.provide({
       directory: tmp.path,
       fn: async () => {
-        const resolved = await Provider.getModel(ProviderID.openai, ModelID.make(model.id))
+        const resolved = await Provider.getModel(ProviderID.openai, ModelID.make(modelID))
         const sessionID = SessionID.make("session-test-fast-openai")
         const agent = {
           name: "test",
@@ -633,9 +669,118 @@ describe("session.llm.stream", () => {
         expect(capture.url.pathname.endsWith("/responses")).toBe(true)
         expect(body.model).toBe(resolved.api.id)
         expect(body.stream).toBe(true)
+        expect(body.include).toEqual(["reasoning.encrypted_content"])
         expect(body.service_tier).toBe("priority")
         expect((body.reasoning as { effort?: string } | undefined)?.effort).toBe("low")
+        expect((body.reasoning as { summary?: string } | undefined)?.summary).toBe("auto")
         expect(body.max_output_tokens).toBe(ProviderTransform.maxOutputTokens(resolved))
+      },
+    })
+  })
+
+  test("does not send priority tier for vivgrid gpt-5.4", async () => {
+    const server = state.server
+    if (!server) {
+      throw new Error("Server not initialized")
+    }
+
+    const providerID = "vivgrid"
+    const modelID = "gpt-5.4"
+    const responseChunks = [
+      {
+        type: "response.created",
+        response: {
+          id: "resp-vivgrid-1",
+          created_at: Math.floor(Date.now() / 1000),
+          model: modelID,
+        },
+      },
+      {
+        type: "response.output_text.delta",
+        item_id: "item-vivgrid-1",
+        delta: "Hello",
+        logprobs: null,
+      },
+      {
+        type: "response.completed",
+        response: {
+          incomplete_details: null,
+          usage: {
+            input_tokens: 1,
+            input_tokens_details: null,
+            output_tokens: 1,
+            output_tokens_details: null,
+          },
+        },
+      },
+    ]
+    const request = waitRequest("/responses", createEventResponse(responseChunks, true))
+
+    await using tmp = await tmpdir({
+      config: {
+        enabled_providers: [providerID],
+        provider: {
+          [providerID]: {
+            models: {
+              [modelID]: gpt54,
+            },
+            options: {
+              apiKey: "test-vivgrid-key",
+              baseURL: `${server.url.origin}/v1`,
+            },
+          },
+        },
+      },
+    })
+
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const resolved = await Provider.getModel(ProviderID.make(providerID), ModelID.make(modelID))
+        expect(resolved.variants?.["low-fast"]).toBeUndefined()
+
+        const sessionID = SessionID.make("session-test-vivgrid")
+        const agent = {
+          name: "test",
+          mode: "primary",
+          options: {},
+          permission: [{ permission: "*", pattern: "*", action: "allow" }],
+          temperature: 0.2,
+        } satisfies Agent.Info
+
+        const user = {
+          id: MessageID.make("user-vivgrid"),
+          sessionID,
+          role: "user",
+          time: { created: Date.now() },
+          agent: agent.name,
+          model: { providerID: ProviderID.make(providerID), modelID: resolved.id },
+          variant: "low",
+        } satisfies MessageV2.User
+
+        const stream = await LLM.stream({
+          user,
+          sessionID,
+          model: resolved,
+          agent,
+          system: ["You are a helpful assistant."],
+          abort: new AbortController().signal,
+          messages: [{ role: "user", content: "Hello" }],
+          tools: {},
+        })
+
+        for await (const _ of stream.fullStream) {
+        }
+
+        const capture = await request
+        const body = capture.body
+
+        expect(capture.url.pathname.endsWith("/responses")).toBe(true)
+        expect(body.model).toBe(resolved.api.id)
+        expect(body.include).toEqual(["reasoning.encrypted_content"])
+        expect(body.service_tier).toBeUndefined()
+        expect((body.reasoning as { effort?: string } | undefined)?.effort).toBe("low")
+        expect((body.reasoning as { summary?: string } | undefined)?.summary).toBe("auto")
       },
     })
   })
@@ -765,15 +910,14 @@ describe("session.llm.stream", () => {
       throw new Error("Server not initialized")
     }
 
-    const fixture = await loadFixture("anthropic", "claude-opus-4-6")
-    const model = fixture.model
+    const modelID = "claude-opus-4-6"
 
     const chunks = [
       {
         type: "message_start",
         message: {
           id: "msg-fast-1",
-          model: model.id,
+          model: modelID,
           usage: {
             input_tokens: 3,
             cache_creation_input_tokens: null,
@@ -811,6 +955,9 @@ describe("session.llm.stream", () => {
         enabled_providers: ["anthropic"],
         provider: {
           anthropic: {
+            models: {
+              [modelID]: opus46,
+            },
             options: {
               apiKey: "test-anthropic-key",
               baseURL: `${server.url.origin}/v1`,
@@ -823,7 +970,7 @@ describe("session.llm.stream", () => {
     await Instance.provide({
       directory: tmp.path,
       fn: async () => {
-        const resolved = await Provider.getModel(ProviderID.anthropic, ModelID.make(model.id))
+        const resolved = await Provider.getModel(ProviderID.anthropic, ModelID.make(modelID))
         const sessionID = SessionID.make("session-test-fast-anthropic")
         const agent = {
           name: "test",

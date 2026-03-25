@@ -337,6 +337,9 @@ export namespace ProviderTransform {
 
     const id = model.id.toLowerCase()
     const api = model.api.id.toLowerCase()
+    const openaiFast = model.providerID === "openai" && model.api.npm === "@ai-sdk/openai" && api === "gpt-5.4"
+    const anthropicFast =
+      model.providerID === "anthropic" && model.api.npm === "@ai-sdk/anthropic" && api === "claude-opus-4-6"
     const isAnthropicAdaptive = ["opus-4-6", "opus-4.6", "sonnet-4-6", "sonnet-4.6"].some((v) => api.includes(v))
     const adaptiveEfforts = ["low", "medium", "high", "max"]
     if (
@@ -517,7 +520,7 @@ export namespace ProviderTransform {
             },
           ]),
         )
-        if (api !== "gpt-5.4") return openaiBase
+        if (!openaiFast) return openaiBase
         return {
           ...openaiBase,
           ...Object.fromEntries(
@@ -542,7 +545,7 @@ export namespace ProviderTransform {
               },
             ]),
           )
-          if (model.api.npm !== "@ai-sdk/anthropic" || api !== "claude-opus-4-6") return anthropicBase
+          if (!anthropicFast) return anthropicBase
           return {
             ...anthropicBase,
             ...Object.fromEntries(
